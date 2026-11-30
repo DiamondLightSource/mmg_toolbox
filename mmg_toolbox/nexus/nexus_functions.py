@@ -105,6 +105,8 @@ def nx_find(parent: h5py.Group, *field_or_class: str | list[str]) -> h5py.Datase
 
         items = reorder_group_items(group)  # @default first
         for name, obj in items.items():
+            if not obj:
+                continue
             new_args = update_args(name, obj, axes, signal, *args)
             if len(new_args) == 0:
                 return obj
@@ -163,6 +165,8 @@ def nx_find_all(parent: h5py.Group, *field_or_class: str | list[str]) -> list[h5
             return found
 
         for name, obj in group.items():
+            if not obj:
+                continue
             new_args = update_args(name, obj, axes, signal, *args)
             if len(new_args) == 0:
                 found.append(obj)

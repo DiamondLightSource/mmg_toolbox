@@ -41,6 +41,16 @@ def test_nx_find():
         assert isinstance(dataset, h5py.Dataset)
         assert dataset.name == '/entry/instrument/s1/x_gap'
 
+    f = DIR + 'i16/processed/1090391_msmapper.nxs'
+
+    with h5py.File(f) as hdf:
+        # broken link
+        dataset = nx_find(hdf, 'NXinstrument', 'NXdetector', 'data')
+        assert dataset is None
+        # re-assigned @signal, @axes
+        dataset = nx_find(hdf, 'NXdata', 'signal')
+        assert dataset.name == '/processed/reciprocal_space/volume'
+
 
 @only_dls_file_system
 def test_nx_find_external_links():
