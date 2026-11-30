@@ -1,5 +1,9 @@
 """
+I16 Reciprocal Space Mapping
 
+Correct UB matrix in file when the sample/ub_matrix field is not correct.
+
+This was an error in late2024 -> early 2025
 """
 
 import numpy as np

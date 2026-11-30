@@ -299,7 +299,9 @@ def get_transformations(nxs: h5py.Group, index: int = 0) -> list[NxTransformatio
     :param index: Index of operation (scan point)
     :return: list of NxTransformation objects
     """
+    # TODO: should look for datasets called depends_on, or with attribute depends_on
     datasets = nx_find_all(nxs, nn.NX_DEPON)
+    # datasets += [obj for k, obj in nxs.items() if nn.NX_DEPON in obj.attrs]
     return [NxTransformationChain(dataset.parent, index) for dataset in datasets]
 
 
