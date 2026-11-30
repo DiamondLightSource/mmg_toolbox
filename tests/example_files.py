@@ -8,6 +8,7 @@ FILES = [
     (DIR + 'i16/777777.nxs', 'i16 pilatus eta scan, tiff files, no defaults'),
     (DIR + 'i16/1040311.nxs', 'i16 pilatus eta scan, old nexus format'),
     (DIR + 'i16/1040323.nxs', 'i16 pilatus hkl scan, new nexus format'),
+    (DIR + 'i16/1166030.nxs', 'i16 pilatus hkl scan, Nov2026'),
     (DIR + 'i16/982681.nxs', 'i16 pil2m single point scan'),
     (DIR + 'i16/928878.nxs', 'i16 merlin 2d delta gam calibration'),
     (DIR + 'i16/1109527.nxs', 'i16 pilatus eta scan, new nexus format'),

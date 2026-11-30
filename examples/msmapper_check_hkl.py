@@ -1,7 +1,7 @@
 """
+I16 Reciprocal Space Mapping
+
 Check hkl and orientation matrix of msmapper result
-
-
 """
 
 import numpy as np

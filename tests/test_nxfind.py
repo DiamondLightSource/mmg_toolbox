@@ -6,7 +6,7 @@ import h5py
 
 from . import only_dls_file_system
 from .example_files import DIR
-from mmg_toolbox.nexus.nexus_functions import nx_find, nx_find_all
+from mmg_toolbox.nexus.nexus_functions import nx_find, nx_find_all, nx_find_external_links
 
 
 @only_dls_file_system
@@ -40,3 +40,13 @@ def test_nx_find():
         dataset = nx_find(hdf, 'NXentry', 'instrument/s1/x_gap')
         assert isinstance(dataset, h5py.Dataset)
         assert dataset.name == '/entry/instrument/s1/x_gap'
+
+
+@only_dls_file_system
+def test_nx_find_external_links():
+    f = DIR + 'i16/1116988.nxs'
+
+    with h5py.File(f) as hdf:
+        links = nx_find_external_links(hdf)
+    assert len(links) == 2
+    assert links['entry/instrument/pil3_100k/data'].filename == '1116988-pilatus3_100k.hdf'

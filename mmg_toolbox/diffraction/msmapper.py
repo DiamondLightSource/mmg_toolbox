@@ -1,31 +1,51 @@
 """
 msmapper utils
 """
+
+import os
+from pathlib import Path
 import numpy as np
+import json
+import subprocess
 import h5py
 
 from mmg_toolbox import version_info
+from mmg_toolbox.nexus.nexus_functions import nx_find_external_links
 from mmg_toolbox.nexus import nexus_writer as nw
 from mmg_toolbox.fitting import FitResults
 from .plotly_colourmaps import PLOTLY_CMAPS
 
-from collections.abc import Callable
+
+MSMAPPER_VERSION = '1.9.1'
+MSMAPPER_CONFIG = '/tmp/msmapper_config'
+MSMAPPER_LOG = '/tmp/msmapper_result.log'
+MSMAPPER = f"/dls_sw/apps/msmapper/{MSMAPPER_VERSION}/msm/msmapper"
+SHELL_CMD = "{msmapper} -configuration {config} -bean {bean}"
+TRANSFORMATIONS = {
+    # NXtransformation angle: NXdata array
+    '/entry/instrument/transformations/delta': '/entry/measurement/delta_',
+    '/entry/instrument/transformations/gamma': '/entry/measurement/gam_',
+    '/entry/instrument/transformations/offsetdelta': '/entry/measurement/delta_axis_offset',
+    '/entry/sample/transformations/kappa': '/entry/measurement/kap_',
+    '/entry/sample/transformations/mu': '/entry/measurement/mu_',
+    '/entry/sample/transformations/phi': '/entry/measurement/kphi_',
+    '/entry/sample/transformations/theta': '/entry/measurement/kth_'
+}
+DIFFCALC2LAB = [[0, 0, 1], [1, 0, 0], [0, 1, 0]]  # transformation matrix from Diffcalc coords to Lab coords
 
 
-MSMAPPER_VERSION = '1.9'
-
-
-def create_bean(input_files, output_file, start=None, shape=None, step=None,
+def create_bean(input_files: str | list[str], output_file: str, start=None, shape=None, step=None,
                 output_mode=None, to_crystal=None, normalisation=None, polarisation=None,
                 detector_region=None, reduce_box=None, third_axis=None,
-                azi_plane_normal=None):
+                azi_plane_normal=None) -> dict:
     """
     Create a bean file for msmapper in a temporary directory
      currently only allows a few standard inputs: hkl_start, shape and step values.
+
     :param input_files: list of scan file locations
     :param output_file: str location of output file
     :param start: [h, k, l] start of box (None to omit and calculate autobox)
-    :param shape: [n, m, o] size of box in voxels (None to omit and calcualte autobox)
+    :param shape: [n, m, o] size of box in voxels (None to omit and calculate autobox)
     :param step: [dh, dk, dl] step size in each direction - size of voxel in reciprocal lattice units
     :param output_mode: 'Volume_HKL' or 'Volume_Q' type of calculation
     :param to_crystal: for Volume_Q, use the crystal frame if True, or Lab frame otherwise
@@ -89,6 +109,123 @@ def create_bean(input_files, output_file, start=None, shape=None, step=None,
         bean['thirdAxis'] = np.array(third_axis).tolist()
         bean['aziPlaneNormal'] = np.array(azi_plane_normal).tolist()
     return bean
+
+
+def write_bean(filename: str, bean: dict):
+    """Write an msmapper bean object to a json file"""
+    with open(filename, 'w') as f:
+        json.dump(bean, f)
+
+
+def msmapper_runner(bean_file, msmapper_app: str = MSMAPPER,
+                    config: str = MSMAPPER_CONFIG, log: str = MSMAPPER_LOG):
+    """
+    Run msmapper in subprocess
+      (python 3.9)$ msmapper -bean bean_file
+
+
+    :param bean_file: str location of json file with input options
+    :param msmapper_app: msmapper app file
+    :param config: config folder, detault='/tmp/msmapper_config', will be created if it doesn't exist
+    :param log: filename of log file, default='/tmp/msmapper_result.log'
+    :return: Returns on completion
+    """
+    if not os.path.isfile(bean_file):
+        raise FileNotFoundError(f"msmapper bean file not found at {bean_file}")
+    if not os.path.exists(msmapper_app):
+        raise ValueError(f"MSMAPPER not found at {msmapper_app}")
+    # make config dir
+    if not os.path.exists(config):
+        print(f"Creating msmapper config folder at {config}")
+        os.makedirs(config, exist_ok=True)
+
+    print('\n\n\n################# Starting msmapper ###################')
+    cmd = SHELL_CMD.format(msmapper=msmapper_app, config=config, bean=bean_file)
+    print(f"Running command:\n{cmd}\n\n\n")
+    output = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    print('Output written to:', log)
+    with open(log, 'w') as f:
+        f.write(f"Running command:\n{cmd}\n\n\n")
+        f.write(output.stderr)
+        f.write('\n\n')
+        f.write(output.stdout)
+    output.check_returncode()
+    print('\n\n\n################# msmapper finished ###################\n\n\n')
+
+
+def create_corrected_i16_nexus(old_filename: str, new_filename: str):
+    """
+    Create a corrected version of an i16 NeXus file with common issues overwritten.
+
+    Fixes applied:
+        - if sample/ub_matrix does not match Diffcalc UB, the Diffcalc UB is used.
+        - if Degrees are not included in transformations, this is applied.
+        - if NXtransformations does not have the correct size, this is copied from measurement path.
+
+    :param old_filename: filepath of current i16 NeXus file
+    :param new_filename: filepath of corrected NeXus file to create
+    :return: None
+    """
+    print(f"Creating corrected i16 nexus file at {new_filename}")
+    with h5py.File(old_filename, 'r') as orig, h5py.File(new_filename, 'w') as new:
+        # Copy over complete tree to new file
+        orig.copy('/entry', new['/'], 'entry')
+
+        # Nexus UB matrix
+        ub_matrix = orig['/entry/sample/ub_matrix'][0]  # stored as [1, 3, 3]
+        # I16 Specific fields, stored DiffCalc data
+        diffcalc_ub = np.zeros([3, 3])
+        for n in range(3):
+            for m in range(3):
+                diffcalc_ub[n, m] = orig[f'/entry/instrument/xtlinfo_extra/UB{n + 1}{m + 1}'][...]
+        # Transform coordinate system from Diffcalc (diffractometer) to Nexus (lab)
+        diffcalc_ub_lab = (DIFFCALC2LAB @ diffcalc_ub) / (2 * np.pi)
+        difference = np.sum(np.square(ub_matrix - diffcalc_ub_lab))
+        if abs(difference) > 0.01:
+            print(f"Difference between matrices: {difference}")
+            print(f"Replacing sample/ub_matrix with transformed DiffCalc UB")
+            new['/entry/sample/ub_matrix'][0] = diffcalc_ub_lab
+
+        # Get diffractometer motor angles
+        for transformation_path, measurement_path in TRANSFORMATIONS.items():
+            measurement_ds = orig.get(measurement_path, None)
+            transformation_ds = orig.get(transformation_path, None)
+            if transformation_ds is None:
+                print(f"'{transformation_path}' is missing")
+                continue
+            if measurement_ds is None:
+                print(f"'{transformation_path}' is missing")
+                continue
+            if measurement_ds.shape > transformation_ds.shape:
+                value_array = orig[measurement_path][()]
+                orig_shape = measurement_ds.shape
+                del new[transformation_path]
+                new.copy(measurement_path, transformation_path)
+                new[transformation_path].attrs.clear()
+                new[transformation_path].attrs.update(orig[transformation_path].attrs)
+                # Fix delta axis offset
+                if transformation_path.endswith('/delta'):
+                    true_delta = orig['/entry/measurement/delta_'][()] + orig['/entry/measurement/delta_axis_offset'][
+                        ()]
+                    new[transformation_path][:] = true_delta
+                old_value = orig[transformation_path][()].mean()
+                new_value = new[transformation_path][()].mean()
+                new_shape = new[transformation_path].shape
+                vector = new[transformation_path].attrs['vector']
+                print(
+                    f"'{transformation_path}' had shape {orig_shape}, updated to {new_shape}, vector: {vector}. Old value: {old_value:.2f}, new value: {new_value:.2f}")
+                assert new_shape == value_array.shape, f"copied Shape is wrong: {new_shape} != {value_array.shape}"
+            if new[transformation_path].attrs.get('units') != b'deg':
+                new[transformation_path].attrs['units'] = b'deg'
+
+        # Update path to external data
+        external_links = nx_find_external_links(orig)
+        for path, link in external_links.items():
+            # resolve external link
+            external_file = (Path(old_filename).parent / Path(link.filename)).resolve()
+            del new[path]
+            new[path] = h5py.ExternalLink(external_file, link.path)
+            print(f"Updating link {path} -> {external_file.as_posix()}:{link.path}")
 
 
 def update_msmapper_nexus(filename: str, hkl_slice: tuple[np.ndarray, np.ndarray, np.ndarray],

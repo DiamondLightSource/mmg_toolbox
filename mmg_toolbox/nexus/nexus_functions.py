@@ -173,6 +173,31 @@ def nx_find_all(parent: h5py.Group, *field_or_class: str | list[str]) -> list[h5
     return recursor(parent, *field_or_class)
 
 
+def nx_find_external_links(parent: h5py.Group | h5py.File) -> dict[str, h5py.ExternalLink]:
+    """
+    Finds all external links in hdf file or group
+
+        with h5py.File('/path/to/file.h5', 'r') as hdf:
+            links = nx_find_external_links(hdf)
+            for path, link in links.items():
+                del hdf[path]
+                hdf[path] = h5py.File(link.filename, 'r')[link.path]
+
+    :param parent: parent group, must be h5py.File or h5py.Group
+    :returns: dict of external links {'/dataset/path': h5py.ExternalLink}
+    """
+
+    links = {}
+
+    def find_link(name, obj):
+        if isinstance(obj, h5py.ExternalLink):
+            links[name] = obj
+        return None
+
+    parent.visititems_links(find_link)
+    return links
+
+
 def nx_find_data(parent: h5py.Group, *field_or_class: str | list[str], default=None):
     """Use nx_find to get dataset, return data or default"""
     dataset = nx_find(parent, *field_or_class)
