@@ -2,8 +2,16 @@
 Test autoprocessing notebooks using papermill
 """
 
+import json
 import os
+from pathlib import Path
+
 import h5py
+import numpy as np
+import pytest
+
+from mmg_toolbox.diffraction.lattice import bmatrix, cal2theta
+from mmg_toolbox.utils.xray_utils import photon_wavelength
 from . import only_dls_file_system
 from .example_files import FILES_DICT
 
@@ -164,3 +172,59 @@ def test_msmapper_processor():
         assert isinstance(hdf['/analysis/h_axis/fit'], h5py.Dataset)
 
     os.remove('output.ipynb')
+
+
+
+@pytest.mark.parametrize("notebook_name", [
+    "examples/example_msmapper.ipynb",
+    "notebooks/msmapper_processor.ipynb",
+    "notebooks/msmapper_processor_pyvista.ipynb",
+])
+@pytest.mark.parametrize("unit_cell", [
+    (4.0, 4.0, 4.0, 90.0, 90.0, 90.0),
+    (4.0, 5.0, 6.0, 72.0, 78.0, 82.0),
+])
+def test_msmapper_notebook_scattering_units(notebook_name, unit_cell):
+    path = Path(__file__).resolve().parents[1] / notebook_name
+    notebook = json.loads(path.read_text(encoding="utf-8"))
+    cells = ["".join(cell["source"]) for cell in notebook["cells"]
+             if cell["cell_type"] == "code"]
+    h = np.array([0.0, 0.1, 0.2])
+    k = np.array([-0.08, 0.0, 0.12, 0.16])
+    l = np.linspace(1.8, 2.2, 9)
+    energy = 8.0
+    volume = np.ones((len(h), len(k), len(l)))
+    a, b, c, alpha, beta, gamma = unit_cell
+
+    data = {"unit_cell": unit_cell, "incident_energy": energy}
+    namespace = {
+        "np": np, "scan": data.__getitem__,
+        "a": a, "b": b, "c": c, "alpha": alpha, "beta": beta, "gamma": gamma,
+        "h": h, "k": k, "l": l, "haxis": h, "kaxis": k, "laxis": l,
+        "vol": volume, "volume": volume, "energy": energy,
+    }
+    if notebook_name.startswith("examples/"):
+        namespace.update(bmatrix=bmatrix, cal2theta=cal2theta,
+                         photon_wavelength=photon_wavelength)
+    geometry = next(cell for cell in cells if "qmag = np.sqrt" in cell)
+    exec(compile(geometry, str(path), "exec"), namespace)
+
+    cos_alpha, cos_beta, cos_gamma = np.cos(np.deg2rad(unit_cell[3:]))
+    metric = np.array([
+        [a**2, a*b*cos_gamma, a*c*cos_beta],
+        [a*b*cos_gamma, b**2, b*c*cos_alpha],
+        [a*c*cos_beta, b*c*cos_alpha, c**2],
+    ])
+    hkl = np.stack(np.meshgrid(h, k, l, indexing="ij"), axis=-1)
+    magnitude = 2*np.pi*np.sqrt(
+        np.einsum("...i,ij,...j->...", hkl, np.linalg.inv(metric), hkl))
+    np.testing.assert_allclose(namespace["qmag"], magnitude)
+
+    histograms = [cell for cell in cells if "bin_tth = cal2theta" in cell]
+    if histograms:
+        (histogram,) = histograms
+        exec(compile(histogram, str(path), "exec"), namespace)
+        wavelength = 12.398419843 / energy
+        expected = np.rad2deg(2*np.arcsin(namespace["bin_cen"] * wavelength
+                                          / (4*np.pi)))
+        np.testing.assert_allclose(namespace["bin_tth"], expected, rtol=1e-5)
