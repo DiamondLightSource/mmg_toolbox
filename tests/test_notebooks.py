@@ -228,3 +228,61 @@ def test_msmapper_notebook_scattering_units(notebook_name, unit_cell):
         expected = np.rad2deg(2*np.arcsin(namespace["bin_cen"] * wavelength
                                           / (4*np.pi)))
         np.testing.assert_allclose(namespace["bin_tth"], expected, rtol=1e-5)
+
+
+@pytest.mark.parametrize(
+    ("name", "geometry", "histogram", "intensity_key"),
+    [
+        ("examples/example_msmapper.ipynb", 35, 38, "bin_mean"),
+        ("notebooks/msmapper_processor.ipynb", 21, 24, "bin_sum"),
+    ],
+)
+def test_msmapper_angle_export_omits_unreachable_bins(tmp_path, name, geometry, histogram, intensity_key):
+    from mmg_toolbox.diffraction.msmapper import update_msmapper_nexus
+
+    root = Path(__file__).resolve().parents[1]
+    notebook_path = root / name
+    notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
+    cell = (4., 4., 4., 90., 90., 90.)
+    h = np.linspace(-0.01, 0.01, 5)
+    k = np.linspace(-0.02, 0.02, 7)
+    l = np.linspace(1.4, 5.8, 121)
+    h_grid, k_grid, l_grid = np.meshgrid(h, k, l, indexing="ij")
+    q = np.pi / 2 * np.sqrt(h_grid**2 + k_grid**2 + l_grid**2)
+    energy = 8.0
+    q_max = 4 * np.pi / photon_wavelength(energy)
+    volume = (q <= q_max).astype(float)
+    scan_values = {"unit_cell": cell, "incident_energy": energy}
+    namespace = dict(
+        np=np, bmatrix=bmatrix, cal2theta=cal2theta, photon_wavelength=photon_wavelength,
+        scan=scan_values.__getitem__, h=h, k=k, l=l, haxis=h, kaxis=k, laxis=l,
+        a=4., b=4., c=4., alpha=90., beta=90., gamma=90., energy=energy,
+        vol=volume, volume=volume,
+    )
+    for index in (geometry, histogram):
+        source = "".join(notebook["cells"][index]["source"])
+        exec(compile(source, str(notebook_path), "exec"), namespace)
+
+    q_bins = namespace["bin_cen"]
+    intensities = namespace[intensity_key]
+    angle_bins = namespace["bin_tth"]
+    file_path = str(tmp_path / "angle-domain.nxs")
+    with h5py.File(file_path, "w") as data:
+        defaults = data.create_group("/processed/reciprocal_space")
+        for key, values in (("h-axis", h), ("k-axis", k), ("l-axis", l),
+                            ("volume", volume), ("weight", volume)):
+            defaults.create_dataset(key, data=values)
+    update_msmapper_nexus(
+        file_path,
+        (volume.sum((1, 2)), volume.sum((0, 2)), volume.sum((0, 1))),
+        tuple(namespace[name] for name in ("qx", "qy", "qz")),
+        (q_bins, angle_bins, intensities),
+    )
+    valid = q_bins <= q_max
+    assert valid.any() and not valid.all()
+    with h5py.File(file_path, "r") as data:
+        np.testing.assert_array_equal(data["/analysis/wavevector/q"][()], q_bins)
+        np.testing.assert_array_equal(data["/analysis/wavevector/intensity"][()], intensities)
+        np.testing.assert_array_equal(data["/analysis/twotheta/tth"][()], angle_bins[valid])
+        np.testing.assert_array_equal(data["/analysis/twotheta/intensity"][()], intensities[valid])
+        assert np.all(np.isfinite(data["/analysis/twotheta/tth"][()]))
