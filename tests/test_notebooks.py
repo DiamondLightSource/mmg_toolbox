@@ -175,6 +175,18 @@ def test_msmapper_processor():
 
 
 
+def _require_msmapper_cell(notebook, marker, path):
+    matches = []
+    for cell in notebook["cells"]:
+        if cell["cell_type"] == "code":
+            source = "".join(cell["source"])
+            if any(line.lstrip().startswith(marker) for line in source.splitlines()):
+                matches.append(source)
+    assert matches, f"MSMapper code cell starting with {marker!r} not found in {path.name}"
+    assert len(matches) == 1, f"Multiple MSMapper code cells start with {marker!r} in {path.name}"
+    return matches[0]
+
+
 @pytest.mark.parametrize("notebook_name", [
     "examples/example_msmapper.ipynb",
     "notebooks/msmapper_processor.ipynb",
@@ -187,8 +199,6 @@ def test_msmapper_processor():
 def test_msmapper_notebook_scattering_units(notebook_name, unit_cell):
     path = Path(__file__).resolve().parents[1] / notebook_name
     notebook = json.loads(path.read_text(encoding="utf-8"))
-    cells = ["".join(cell["source"]) for cell in notebook["cells"]
-             if cell["cell_type"] == "code"]
     h = np.array([0.0, 0.1, 0.2])
     k = np.array([-0.08, 0.0, 0.12, 0.16])
     l = np.linspace(1.8, 2.2, 9)
@@ -206,7 +216,7 @@ def test_msmapper_notebook_scattering_units(notebook_name, unit_cell):
     if notebook_name.startswith("examples/"):
         namespace.update(bmatrix=bmatrix, cal2theta=cal2theta,
                          photon_wavelength=photon_wavelength)
-    geometry = next(cell for cell in cells if "qmag = np.sqrt" in cell)
+    geometry = _require_msmapper_cell(notebook, "qmag = np.sqrt", path)
     exec(compile(geometry, str(path), "exec"), namespace)
 
     cos_alpha, cos_beta, cos_gamma = np.cos(np.deg2rad(unit_cell[3:]))
@@ -220,9 +230,8 @@ def test_msmapper_notebook_scattering_units(notebook_name, unit_cell):
         np.einsum("...i,ij,...j->...", hkl, np.linalg.inv(metric), hkl))
     np.testing.assert_allclose(namespace["qmag"], magnitude)
 
-    histograms = [cell for cell in cells if "bin_tth = cal2theta" in cell]
-    if histograms:
-        (histogram,) = histograms
+    if not notebook_name.endswith("_pyvista.ipynb"):
+        histogram = _require_msmapper_cell(notebook, "bin_tth =", path)
         exec(compile(histogram, str(path), "exec"), namespace)
         wavelength = 12.398419843 / energy
         expected = np.rad2deg(2*np.arcsin(namespace["bin_cen"] * wavelength
@@ -231,13 +240,13 @@ def test_msmapper_notebook_scattering_units(notebook_name, unit_cell):
 
 
 @pytest.mark.parametrize(
-    ("name", "geometry", "histogram", "intensity_key"),
+    ("name", "intensity_key"),
     [
-        ("examples/example_msmapper.ipynb", 35, 38, "bin_mean"),
-        ("notebooks/msmapper_processor.ipynb", 21, 24, "bin_sum"),
+        ("examples/example_msmapper.ipynb", "bin_mean"),
+        ("notebooks/msmapper_processor.ipynb", "bin_sum"),
     ],
 )
-def test_msmapper_angle_export_omits_unreachable_bins(tmp_path, name, geometry, histogram, intensity_key):
+def test_msmapper_angle_export_omits_unreachable_bins(tmp_path, name, intensity_key):
     from mmg_toolbox.diffraction.msmapper import update_msmapper_nexus
 
     root = Path(__file__).resolve().parents[1]
@@ -259,8 +268,8 @@ def test_msmapper_angle_export_omits_unreachable_bins(tmp_path, name, geometry, 
         a=4., b=4., c=4., alpha=90., beta=90., gamma=90., energy=energy,
         vol=volume, volume=volume,
     )
-    for index in (geometry, histogram):
-        source = "".join(notebook["cells"][index]["source"])
+    for marker in ("qmag = np.sqrt", "bin_tth ="):
+        source = _require_msmapper_cell(notebook, marker, notebook_path)
         exec(compile(source, str(notebook_path), "exec"), namespace)
 
     q_bins = namespace["bin_cen"]
