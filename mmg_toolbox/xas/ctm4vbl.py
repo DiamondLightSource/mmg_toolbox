@@ -46,7 +46,7 @@ page (``sphinx.ext.napoleon``; see ``docs/``).
 Examples
 --------
 >>> import numpy as np
->>> from ctm4vbl import Ctm4VBL
+>>> from mmg_toolbox.xas.ctm4vbl import Ctm4VBL
 >>> sim = Ctm4VBL('Ni2+', tenDq=1.1)
 >>> x, tey = sim.tey()                 # default axis from AtomicParameters
 >>> x, fy = sim.fy(x)
@@ -64,9 +64,11 @@ import numpy as np
 import scipy.io
 import scipy.sparse
 
+from .absorption_edges import get_atomic_parameters, DATA_DIR
+
 __all__ = ["Ctm4VBL", "sticks2band", "weight_rules"]
 
-_trapz = getattr(np, "trapezoid", None) or np.trapz
+_trapz = getattr(np, "trapezoid", 'trapz')
 
 # OppSy/OppLy are stored as -i times the operator, so the .mat files stay
 # strictly real.  The factor is applied where the Hamiltonian is built.
@@ -125,6 +127,21 @@ _HAM_PARAMS = {
     "Red_G3pd", "tenDq", "Ds", "Dt", "Du", "Dv", "Sym", "MagField", "PolAngl",
     "Zaxis", "CFRot", "Bdir", "QuantField", "ExchField",
 }
+
+# Operators filename
+_OPERATORS_FILE = DATA_DIR / 'ctm4vbl_operators.npz'
+
+
+def get_operators() -> dict[str, np.ndarray]:
+    """
+    Read operators .npz file.
+    The ctm4vbl_operators.npz file has been convered from
+    ctm4vbl_operators.mat
+    """
+    if not _OPERATORS_FILE.is_file():
+        raise FileNotFoundError("ctm4vbl_operators.npz file not found")
+    with np.load(_OPERATORS_FILE, allow_pickle=True) as f:
+        return {name: array for name, array in f.items()}
 
 
 def wigner_d_small(k, beta_deg):
@@ -188,29 +205,14 @@ def wigner_D(k, euler_deg):
 _operator_cache: dict[str, dict] = {}
 
 
-def _find_data_dir(data_dir=None):
-    """Locate OperatorsVBL.mat / AtomicParameters.mat."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    candidates = ([data_dir] if data_dir else []) + [
-        os.getcwd(), here, os.path.dirname(here)]
-    for d in candidates:
-        if d and os.path.isfile(os.path.join(d, "OperatorsVBL.mat")) \
-                and os.path.isfile(os.path.join(d, "AtomicParameters.mat")):
-            return d
-    raise FileNotFoundError(
-        "OperatorsVBL.mat / AtomicParameters.mat not found; pass "
-        "Ctm4VBL(..., data_dir='/path/to/them').")
-
-
 def _load_operators(data_dir):
     if data_dir not in _operator_cache:
-        ops = scipy.io.loadmat(os.path.join(data_dir, "OperatorsVBL.mat"))
-        ap = scipy.io.loadmat(os.path.join(data_dir, "AtomicParameters.mat"))
-        labels = [str(v[0]) for v in ap["AtomicSystem"].ravel()]
+        ops = get_operators()
+        ap = get_atomic_parameters()
         _operator_cache[data_dir] = {
             "S": ops,
-            "AP": np.asarray(ap["AtomicParameters"], dtype=float),
-            "labels": labels,
+            "AP": np.array(ap.values(), dtype=float),
+            "labels": list(ap.keys()),
         }
     return _operator_cache[data_dir]
 
@@ -729,7 +731,7 @@ class Ctm4VBL:
         object.__setattr__(self, "_fymem", None)
         object.__setattr__(self, "_verb_sticks", False)
         object.__setattr__(self, "_verb_depth", 0)
-        object.__setattr__(self, "_data_dir", _find_data_dir(data_dir))
+        object.__setattr__(self, "_data_dir", DATA_DIR)
         for k, v in _PARAMS.items():
             object.__setattr__(self, k, v)
         if ion is not None:
