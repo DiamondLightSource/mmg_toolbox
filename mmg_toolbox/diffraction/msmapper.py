@@ -371,8 +371,11 @@ def update_msmapper_nexus(filename: str, hkl_slice: tuple[np.ndarray, np.ndarray
         nw.add_nxfield(qvsi, 'intensity', mag_average)
 
         tthvsi = nw.add_nxdata(entry, 'twotheta', ['tth'], 'intensity')
-        nw.add_nxfield(tthvsi, 'tth', tth, units='deg')
-        nw.add_nxfield(tthvsi, 'intensity', mag_average)
+        tth = np.asarray(tth)
+        angle_intensity = np.asarray(mag_average)
+        finite_tth = np.isfinite(tth)
+        nw.add_nxfield(tthvsi, 'tth', tth[finite_tth], units='deg')
+        nw.add_nxfield(tthvsi, 'intensity', angle_intensity[finite_tth])
 
         if fit_options:
             fit_proc = nw.add_nxprocess(entry, 'peak_fit',
