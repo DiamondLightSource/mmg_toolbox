@@ -608,8 +608,16 @@ def _load_exported_xas_csv(filename: str, sample_name: str | None, element_edge:
         energy=energy, raw_signals=signals, monitor=np.ones_like(energy),
         count_time=np.nan, pol='', pol_angle=np.nan, temp=np.nan, mag_field=np.nan, pitch=np.nan,
     )
+    edge = None
     if element_edge is not None:
         edge = MultiEdge.from_symbol(element_edge)
+    elif energy.size > 1:
+        try:
+            edge = MultiEdge.from_spectra(energy, signals[requested[0]])
+        except ValueError:
+            # A valid export may not span any absorption edge.
+            pass
+    if edge is not None:
         metadata.element = edge.element.symbol
         metadata.edge = edge.symbol
     return SpectraContainer(path.stem, spectra, metadata=metadata)
@@ -631,7 +639,8 @@ def load_xas_scans(*filenames: str, sample_name: str | None = None, element_edge
     :return: SpectraContainer
 
     CSV exports contain energy and detector values only. Measurement metadata
-    remains unknown unless supplied, and the first detector is the CSV default.
+    remains unknown unless supplied. The first selected detector is used to
+    infer the absorption edge when an explicit edge is omitted.
     """
     scans = [
         _load_exported_xas_csv(filename, sample_name, element_edge, mode)

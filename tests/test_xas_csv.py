@@ -34,6 +34,8 @@ def test_load_exported_xas_csv(tmp_path):
     selected, = load_xas_scans(str(path), mode=['tfy', 'tey'])
     assert list(selected.spectra) == ['tfy', 'tey']
     assert selected.metadata.default_mode == 'tfy'
+    assert selected.metadata.element == 'Fe'
+    assert selected.metadata.edge == 'L3'
 
     default, = load_xas_scans(str(path), mode='default')
     assert list(default.spectra) == ['tey']
@@ -49,6 +51,17 @@ def test_load_exported_csv_with_multiline_scan_name(tmp_path):
     scan, = load_xas_scans(str(path))
     np.testing.assert_array_equal(scan.tey.energy, [705.0, 710.0])
     np.testing.assert_array_equal(scan.tey.signal, [0.2, 0.7])
+
+
+def test_load_exported_csv_without_an_edge_in_range(tmp_path):
+    path = tmp_path / 'no_edge.csv'
+    path.write_text('# energy, tey\n1, 0.1\n2, 0.2\n', encoding='utf8')
+
+    scan, = load_xas_scans(str(path))
+
+    np.testing.assert_array_equal(scan.tey.signal, [0.1, 0.2])
+    assert not scan.metadata.element
+    assert not scan.metadata.edge
 
 
 def test_load_one_channel_single_row_xas_csv(tmp_path):
