@@ -177,7 +177,7 @@ class NexusScan(NexusLoader):
 
         # Background
         bkg_array, roi_bkg_box = self._generate_roi(cen_i, cen_j, 2 * wid_i, 2 * wid_j, image_name)
-        bkg_total = f"{bkg_array}.sum(axis=(-1, -2))"
+        bkg_total = f"{bkg_array}.sum(axis=(-1, -2), dtype=float)"
         roi_bkg_total = f"({bkg_total} - {roi_total})/3"
         #roi_bkg_mean = f"{roi_bkg_total}/(12*{wid_i * wid_j})"
         # Transpose array to broadcast bkg_total
@@ -272,7 +272,7 @@ class NexusScan(NexusLoader):
         roi_min = f"{roi_expression}.min(axis=(-1, -2))"
         roi_mean = f"{roi_expression}.mean(axis=(-1, -2))"
 
-        bkg_total = f"{bkg_expression}.sum(axis=(-1, -2))"
+        bkg_total = f"{bkg_expression}.sum(axis=(-1, -2), dtype=float)"
         roi_bkg_total = f"({bkg_total} - {roi_total})/3"
         # roi_bkg_mean = f"{roi_bkg_total}/(12*{wid_i * wid_j})"
         # Transpose array to broadcast bkg_total
