@@ -135,7 +135,7 @@ _OPERATORS_FILE = DATA_DIR / 'ctm4vbl_operators.npz'
 def get_operators() -> dict[str, np.ndarray]:
     """
     Read operators .npz file.
-    The ctm4vbl_operators.npz file has been convered from
+    The ctm4vbl_operators.npz file has been converted from
     ctm4vbl_operators.mat
     """
     if not _OPERATORS_FILE.is_file():
@@ -204,21 +204,48 @@ def wigner_D(k, euler_deg):
 
 _operator_cache: dict[str, dict] = {}
 
-
+"""New version"""
 def _load_operators(data_dir):
     if data_dir not in _operator_cache:
         ops = get_operators()
         ap = get_atomic_parameters()
         _operator_cache[data_dir] = {
             "S": ops,
-            "AP": np.array(ap.values(), dtype=float),
+            "AP": np.array(list(ap.values()), dtype=float),
             "labels": list(ap.keys()),
         }
     return _operator_cache[data_dir]
 
+"""Old version"""
+# def _load_operators(data_dir):
+#     print('***using Old .mat files***')
+#     if data_dir not in _operator_cache:
+#         ops = scipy.io.loadmat(os.path.join(data_dir, "ctm4vbl_operators.mat"))
+#         ap = scipy.io.loadmat(os.path.join(data_dir, "ctm4vbl_atomic_parameters.mat"))
+#         labels = [str(v[0]) for v in ap["AtomicSystem"].ravel()]
+#         _operator_cache[data_dir] = {
+#             "S": ops,
+#             "AP": np.asarray(ap["AtomicParameters"], dtype=float),
+#             "labels": labels,
+#         }
+#     return _operator_cache[data_dir]
 
-def _dense(m):
-    return m.toarray() if scipy.sparse.issparse(m) else np.asarray(m)
+
+# def _dense(m):
+#     return m.toarray() if scipy.sparse.issparse(m) else np.asarray(m)
+
+def _dense(arr):
+    """De-compress sparse arrays"""
+    if scipy.sparse.issparse(arr):
+        return arr.toarray()
+
+    if isinstance(arr, np.ndarray) and arr.dtype == object:
+        if arr.size == 1:
+            return _dense(arr.item())
+        # else:
+        #     return np.array([_dense(obj.item()) for obj in arr])
+
+    return np.asarray(arr)
 
 
 def _cell(store, name, nelec):
