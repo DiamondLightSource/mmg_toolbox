@@ -5,6 +5,8 @@ Functions to load data from i06-1 and i10-1 beamline XAS measurements
 import numpy as np
 import h5py
 import datetime
+from itertools import chain
+from pathlib import Path
 from hdfmap import NexusMap, load_hdf
 
 from mmg_toolbox.utils.file_functions import get_scan_number
@@ -555,6 +557,72 @@ def load_from_i16_vortex(filename: str, sample_name: str | None = None,
         element_edge=element_edge
     )
 
+def _load_exported_xas_csv(filename: str, sample_name: str | None, element_edge: str | None,
+                          mode: str | list[str]) -> SpectraContainer:
+    """Read the energy and detector columns from a SpectraContainer CSV export."""
+    path = Path(filename)
+    with path.open(encoding='utf-8-sig') as stream:
+        header = ''
+        first_row = None
+        for line in stream:
+            content = line.strip()
+            if content.startswith('#'):
+                header = content
+            elif content:
+                first_row = line
+                break
+
+        # The exporter writes its column names last, after the scan description.
+        columns = [column.strip() for column in header.removeprefix('#').split(',')]
+        if not header or columns[0] != 'energy' or len(columns) < 2:
+            raise ValueError(f"{filename}: expected a CSV header with energy and detector columns")
+        detectors = columns[1:]
+        if not all(detectors) or len(set(detectors)) != len(detectors):
+            raise ValueError(f"{filename}: detector names must be nonempty and unique")
+        if first_row is None:
+            raise ValueError(f"{filename}: no data rows")
+        data = np.loadtxt(chain((first_row,), stream), delimiter=',', ndmin=2)
+    if data.shape[1] != len(columns):
+        raise ValueError(f"{filename}: data column count does not match the CSV header")
+    energy = data[:, 0]
+    if not np.isfinite(energy).all():
+        raise ValueError(f"{filename}: energy values must be finite")
+
+    if mode == 'all':
+        requested = detectors
+    elif mode == 'default':
+        requested = detectors[:1]
+    else:
+        requested = [mode] if isinstance(mode, str) else mode
+    if not requested or any(detector not in detectors for detector in requested):
+        raise ValueError(f"{filename}: requested detectors {requested} are not available in {detectors}")
+
+    signals = dict(zip(detectors, data[:, 1:].T, strict=True))
+    signals = {detector: signals[detector] for detector in requested}
+    spectra = {
+        detector: Spectra(energy, signal, label=path.stem, mode=detector, process_label='CSV import')
+        for detector, signal in signals.items()
+    }
+    metadata = XasMetadata(
+        filename=filename, sample_name=sample_name or '', default_mode=requested[0],
+        energy=energy, raw_signals=signals, monitor=np.ones_like(energy),
+        count_time=np.nan, pol='', pol_angle=np.nan, temp=np.nan, mag_field=np.nan, pitch=np.nan,
+    )
+    edge = None
+    if element_edge is not None:
+        edge = MultiEdge.from_symbol(element_edge)
+    elif energy.size > 1:
+        try:
+            edge = MultiEdge.from_spectra(energy, signals[requested[0]])
+        except ValueError:
+            # A valid export may not span any absorption edge.
+            pass
+    if edge is not None:
+        metadata.element = edge.element.symbol
+        metadata.edge = edge.symbol
+    return SpectraContainer(path.stem, spectra, metadata=metadata)
+
+
 def load_xas_scans(*filenames: str, sample_name: str | None = None, element_edge: str | None = None,
                    mode: str | list[str] = 'all', dls_loader: bool = False,
                    hdfmap: NexusMap | None = None) -> list[SpectraContainer]:
@@ -562,16 +630,22 @@ def load_xas_scans(*filenames: str, sample_name: str | None = None, element_edge
     Load XAS Spectra from a list of scan files
 
     Parameters
-    :param filenames: path to file, can be '*.dat' or '*.nxs'
+    :param filenames: paths to SRS '*.dat', NeXus '*.nxs', or SpectraContainer CSV exports.
     :param sample_name: sample name, e.g. 'sample1' or None to load from NeXus file
     :param element_edge: element edge, e.g. 'FeL3' or None to determine from energy range
     :param mode: detector values to load, 'all', 'default' or e.g. 'tey', 'tfy' as specified in file
     :param dls_loader: bool, if True uses explicit loading of metadata from DLS MMG beamlines
     :param hdfmap: NexusMap from hdfmap, namespace of datasets in NeXus file
     :return: SpectraContainer
+
+    CSV exports contain energy and detector values only. Measurement metadata
+    remains unknown unless supplied. The first selected detector is used to
+    infer the absorption edge when an explicit edge is omitted.
     """
     scans = [
-        load_from_dat(filename, sample_name=sample_name, element_edge=element_edge, mode=mode)
+        _load_exported_xas_csv(filename, sample_name, element_edge, mode)
+        if filename.lower().endswith('.csv')
+        else load_from_dat(filename, sample_name=sample_name, element_edge=element_edge, mode=mode)
         if filename.endswith('.dat')
         else load_from_i16_vortex(filename, sample_name=sample_name, element_edge=element_edge, mode=mode, hdfmap=hdfmap)
         if is_i16vortex(filename)
