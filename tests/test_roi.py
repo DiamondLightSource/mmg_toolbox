@@ -162,3 +162,29 @@ def test_peak_roi():
     # plt.legend()
     # plt.show()
     # assert False
+
+
+@only_dls_file_system
+def test_merlin_roi():
+    # large background subtraction value, see #91
+    f = '/dls/science/groups/das/ExampleData/hdfmap_tests/i16/1167621.nxs'
+    scan = NexusScan(f)
+    scan.add_roi('new_roi', cen_i=372, cen_j=166, wid_i=89, wid_j=67)
+    roi = scan('new_roi')
+    assert roi.shape == (81, 89, 67)
+    roi_total, roi_max, roi_min, roi_mean = scan('new_roi_total, new_roi_max, new_roi_min, new_roi_mean')
+    assert roi_total.shape == roi_max.shape == roi_min.shape == roi_mean.shape == (81,)
+    roi_bkg, roi_rmbkg = scan('new_roi_bkg, new_roi_rmbkg')
+    assert roi_rmbkg.max() < roi_total.max()
+    norm = float(np.mean(roi_total[:5] + roi_bkg[:5])) / 2
+    assert np.mean(roi_total[:5] - roi_bkg[:5]) / norm < 0.1
+    assert abs(np.mean(roi_rmbkg)) / norm < 0.5
+
+    # import matplotlib.pyplot as plt
+    # plt.figure()
+    # plt.plot(roi_total, label='total')
+    # plt.plot(roi_bkg, label='bkg')
+    # plt.plot(roi_rmbkg, label='rmbkg')
+    # plt.legend()
+    # plt.show()
+    # assert False
