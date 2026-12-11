@@ -10,6 +10,8 @@ scan.remove_background()  # apply operation to each contained mode, store previo
 """
 from __future__ import annotations
 
+from copy import copy
+
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -295,6 +297,27 @@ class SpectraContainer:
         scan = SpectraContainer(self.name, spectra, self.copy(), metadata=self.metadata)
         scan.process_label = process_label
         return scan
+
+    def correct_luminescence(self, mode: str) -> SpectraContainer:
+        """Return the selected monitor-normalised spectrum as -ln(signal).
+
+        Select the luminescence detector explicitly and apply this correction
+        to the loaded scan before background subtraction or normalisation.
+        The other channels remain available in the parent scan.
+        """
+        source = self.spectra[mode]
+        if not np.all(np.isfinite(source.signal) & (source.signal > 0)):
+            raise ValueError(f"Detector '{mode}' requires finite, positive values for luminescence correction")
+
+        spectrum = Spectra(
+            source.energy, -np.log(source.signal), parents=[source],
+            label=source.label, mode=mode, process_label='xeol',
+            process=f"Apply -ln({mode} / monitor)",
+            parameters={'mode': mode},
+        )
+        metadata = copy(self.metadata)
+        metadata.default_mode = mode
+        return SpectraContainer(self.name, {mode: spectrum}, self.copy(), metadata=metadata)
 
     def trim(self, ev_from_start=1., ev_from_end=None) -> SpectraContainer:
         """Trim spectra between energies"""
