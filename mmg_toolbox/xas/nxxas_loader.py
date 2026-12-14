@@ -385,16 +385,18 @@ def load_from_nxs_using_hdfmap(filename: str, sample_name: str | None = None,
         energy = m.eval(hdf, Md.energy)
         monitor = m.eval(hdf, Md.monitor)
         default_mode = 'tey' if mode[0].lower() in ['default', 'all'] else mode[0]
-        mode_spec = {
-            'tey': m.eval(hdf, Md.tey),
-            'tfy': m.eval(hdf, Md.tfy),
-        }
+        mode_spec = {'tey': Md.tey, 'tfy': Md.tfy}
         if mode[0].lower() == 'all':
             use_modes = mode_spec.keys()
         else:
             use_modes = [default_mode if _mode.lower() == 'default' else _mode for _mode in mode]
 
-        signals = {_mode: mode_spec[_mode] for _mode in use_modes}
+        signals = {
+            _mode: m.get_data(hdf, 'd90') if _mode == 'd90' else m.eval(hdf, mode_spec[_mode])
+            for _mode in use_modes
+        }
+        if 'd90' in signals and signals['d90'] is None:
+            raise KeyError(f"Detector 'd90' not found in {filename}")
 
         # metadata
         beamline = m.eval(hdf, 'f"{beamline}_{end_station}" if end_station else instrument_name')

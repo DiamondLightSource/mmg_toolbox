@@ -77,6 +77,24 @@ spectra.create_background_figure(figsize=[12, 6], dpi=60)
 plt.show()
 ```
 
+
+### Optional X-ray excited optical luminescence correction
+
+When the luminescence diode is recorded as `d90`, request that channel
+explicitly in the DLS loader. The channel can also be used for other
+measurements, so the toolbox only applies the correction when requested.
+
+```python
+scan, = xas.load_xas_scans('12345.nxs', mode='d90', dls_loader=True)
+xeol = scan.correct_luminescence('d90')
+```
+
+The loader divides the detector signal by the incident monitor. Apply the
+correction to the loaded scan before other corrections. It returns the
+selected spectrum with `-ln(I_d90 / I_zero)` as its signal and retains the
+original scan in its processing history. The logarithm requires finite,
+positive input values.
+
 ## Example Script - combining spectra
 ```python
 from mmg_toolbox import xas
