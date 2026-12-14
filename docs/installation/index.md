@@ -3,7 +3,7 @@
 mmg_toolbox is available through most modern package repositories, including PyPi and conda-forge, 
 although the latest version can always be installed directly from GitHub.
 
-*Requires:* Python >=3.10, Numpy, h5py, scipy, matplotlib and others
+*Requires:* Python >=3.11, Numpy, h5py, scipy, matplotlib and others
 
 For full dependencies list including optional dependencies, see [pyproject.toml](../../pyproject.toml)
 

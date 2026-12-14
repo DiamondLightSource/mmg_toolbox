@@ -1,10 +1,11 @@
 [build-system]
-requires = ["setuptools >= 61.0", "wheel"]
+requires = ["setuptools >= 77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mmg_toolbox"
 dynamic = ['version']
+# minimal install
 dependencies = [
     "numpy",
     "h5py",
@@ -14,57 +15,67 @@ dependencies = [
     "imageio",
     "scipy",
     "lmfit",
-    "stomp.py",
-    "nexus2srs",
-    "ipykernel>=7.3.0",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "Dan Porter", email = "dan.porter@diamond.ac.uk" }]
 maintainers = [{ name = "Dan Porter", email = "dan.porter@diamond.ac.uk" }]
 description = "Repository for useful python data analysis functions for the Diamond Magnetic Materials Group"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 keywords = ['nexus']
 classifiers = [
-    'Programming Language :: Python :: 3.10',
+    'Programming Language :: Python :: 3',
+    'Programming Language :: Python :: 3.11',
+    'Programming Language :: Python :: 3.12',
+    'Programming Language :: Python :: 3.13',
     'Intended Audience :: Science/Research',
     'Topic :: Scientific/Engineering :: Physics',
-    'License :: OSI Approved :: Apache Software License',
     'Development Status :: 3 - Alpha',
 ]
 
+[project.urls]
+Homepage = "https://github.com/DiamondLightSource/mmg_toolbox"
+Documentation = "https://diamondlightsource.github.io/mmg_toolbox/"
+Repository = "https://github.com/DiamondLightSource/mmg_toolbox"
+Issues = "https://github.com/DiamondLightSource/mmg_toolbox/issues"
+
 [project.optional-dependencies]
-# minimal install
-base = [
-  "numpy",
-  "h5py",
-  "hdf5plugin",
-  "hdfmap>=1.4.2",
-  "matplotlib",
-  "imageio",
-  "lmfit",
-  "scipy",
-]
+# powder diffraction data reduction (mmg_toolbox.diffraction.powder)
 powder = [
-  "mmg_toolbox[base]",
-  "pyFAI",
-  "fabio",
+    "pyFAI",
+    "fabio",
+]
+# diffractometer calculations (mmg_toolbox.diffraction.diffcalc)
+diffcalc = [
+    "diffcalc-core",
+]
+# interactive msmapper volume plots (mmg_toolbox.diffraction.msmapper)
+msmapper = [
+    "plotly",
+    "ipywidgets",
+]
+# GDA ActiveMQ messaging (mmg_toolbox.utils.gda_functions)
+gda = [
+    "stomp.py",
+]
+# DataViewer
+dataviewer = [
+    "mmg-dataviewer[3d]>0.2",
 ]
 
 # full installation with additional packages
 full = [
-  "mmg_toolbox[powder]",
-  "mmg_toolbox[base]",
-  "diffcalc-core",
-  "ipython",
-  "jupyter",
-  "nbconvert",
-  "nbformat",
-  "papermill",
-  "ipywidgets",
-  "kaleido",
-  "plotly",
-  "nexpy",
+    "mmg_toolbox[powder,diffcalc,msmapper,gda,dataviewer]",
+    "nexus2srs",
+    "ipykernel>=7.3.0",
+    "ipython",
+    "jupyter",
+    "nbconvert",
+    "nbformat",
+    "papermill",
+    "kaleido",
+    "nexpy",
 ]
 
 dev = [
@@ -80,22 +91,8 @@ dev = [
 [project.scripts]
 create_notebooks = "mmg_toolbox.scripts.experiment_startup:cli_create_notebooks"
 
-[tool.setuptools]
-packages = [
-    'mmg_toolbox',
-    'mmg_toolbox.beamline_metadata',
-    'mmg_toolbox.data',
-    'mmg_toolbox.scripts',
-    'mmg_toolbox.scripts.templates',
-    'mmg_toolbox.diffraction',
-    'mmg_toolbox.diffraction.powder',
-    'mmg_toolbox.misc',
-    'mmg_toolbox.plotting',
-    'mmg_toolbox.nexus',
-    'mmg_toolbox.utils',
-    'mmg_toolbox.xas',
-    'mmg_toolbox.fitting',
-]
+[tool.setuptools.packages.find]
+include = ["mmg_toolbox*"]
 
 [tool.setuptools.package-data]
 "mmg_toolbox.data" = ["*.json", "*.poni"]
@@ -103,7 +100,3 @@ packages = [
 
 [tool.setuptools.dynamic]
 version = { attr = "mmg_toolbox.__version__" }
-
-[tool.uv.sources]
-hdfmap = { path = "../hdfmap", editable = true }
-

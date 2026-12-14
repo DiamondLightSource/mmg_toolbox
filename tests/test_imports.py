@@ -20,7 +20,7 @@ def test_xas_imports():
         from mmg_toolbox.utils.file_functions import replace_scan_number
         from mmg_toolbox.xas.nxxas_loader import is_nxxas
         from mmg_toolbox.xas import average_polarised_scans, load_xas_scans
-        from mmg_toolbox.utils.gda_functions import gda_datavis_file_message
+        # from mmg_toolbox.utils.gda_functions import gda_datavis_file_message  # stomp.py removed from standard imports
     except ImportError as e:
         errors = e
     assert errors is None
@@ -31,7 +31,6 @@ def test_fitting_imports():
     try:
         from mmg_toolbox import fitting
         from mmg_toolbox.fitting import multipeakfit, peakfit
-        # from mmg_toolbox.utils import fitting
     except ImportError as e:
         errors = e
     assert errors is None
